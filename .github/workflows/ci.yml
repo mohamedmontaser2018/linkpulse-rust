@@ -39,15 +39,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Create test database
+        # linkpulse_test is left with no schema here on purpose: tests/api.rs
+        # applies migrations to it itself (via sqlx::migrate!) at test
+        # startup, using the sqlx migrator's own _sqlx_migrations bookkeeping.
         run: PGPASSWORD=linkpulse_dev_pw psql -h localhost -U linkpulse -d linkpulse -c "CREATE DATABASE linkpulse_test;"
 
-      - name: Apply migrations
-        # migrate.rs has no sqlx::query! usage, so it compiles with no
-        # schema present yet, and applies migrations to both DATABASE_URL
-        # and DATABASE_URL_TEST -- required before `cargo test` can even
-        # compile, since the rest of the crate uses compile-time-checked
-        # queries validated against the live DATABASE_URL schema.
-        run: cargo run --bin migrate
+      - name: Apply schema to the compile-time-checked database
+        # sqlx::query!/query_as! macros validate every query against the
+        # real schema of DATABASE_URL at `cargo build`/`cargo test` compile
+        # time. The crate's own migrate.rs binary can't be used to create
+        # that schema first, because it lives in the same crate as the
+        # query!-using handlers, so Cargo must compile (and therefore
+        # query-check) everything before *any* binary in the crate can run
+        # -- a chicken-and-egg problem. Applying the plain migration SQL
+        # directly via psql sidesteps that: it only needs to satisfy the
+        # compiler, not run through the sqlx migrator or app code.
+        run: PGPASSWORD=linkpulse_dev_pw psql -h localhost -U linkpulse -d linkpulse -f migrations/0001_init.sql
 
       - name: Run tests
         run: cargo test
