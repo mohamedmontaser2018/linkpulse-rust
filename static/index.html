@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>LinkPulse</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  h1 { margin-bottom: 0; }
+  .sub { color: #888; margin-top: .25rem; }
+  section { border: 1px solid #8883; border-radius: 8px; padding: 1rem; margin: 1.25rem 0; }
+  label { display: block; font-size: .85rem; margin-top: .6rem; }
+  input { width: 100%; padding: .5rem; box-sizing: border-box; margin-top: .2rem; }
+  button { margin-top: .8rem; padding: .5rem 1rem; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+  td, th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #8883; font-size: .9rem; }
+  code { background: #8882; padding: .1rem .3rem; border-radius: 4px; }
+  pre { background: #8881; padding: .6rem; border-radius: 6px; overflow-x: auto; font-size: .85rem; }
+  .err { color: #e5484d; }
+  .ok { color: #30a46c; }
+</style>
+</head>
+<body>
+<h1>LinkPulse</h1>
+<p class="sub">URL shortener with real-time click analytics (collision-free codes + HyperLogLog unique visitors).</p>
+
+<section>
+  <h2>1. Get an API key</h2>
+  <label>Username</label>
+  <input id="username" placeholder="e.g. alice" />
+  <button onclick="register()">Register</button>
+  <div id="registerOut"></div>
+</section>
+
+<section>
+  <h2>2. Create a short link</h2>
+  <label>API key</label>
+  <input id="apiKey" placeholder="lp_..." />
+  <label>Target URL</label>
+  <input id="targetUrl" placeholder="https://example.com" />
+  <label>Custom alias (optional)</label>
+  <input id="customAlias" placeholder="my-link" />
+  <button onclick="createLink()">Create</button>
+  <div id="createOut"></div>
+</section>
+
+<section>
+  <h2>3. My links &amp; analytics</h2>
+  <button onclick="listLinks()">Refresh my links</button>
+  <div id="linksOut"></div>
+</section>
+
+<script>
+async function register() {
+  const username = document.getElementById('username').value;
+  const out = document.getElementById('registerOut');
+  const res = await fetch('/api/register', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username})
+  });
+  const data = await res.json();
+  if (res.ok) {
+    out.innerHTML = `<p class="ok">Registered. API key: <code>${data.api_key}</code></p>`;
+    document.getElementById('apiKey').value = data.api_key;
+  } else {
+    out.innerHTML = `<p class="err">${data.error}</p>`;
+  }
+}
+
+async function createLink() {
+  const apiKey = document.getElementById('apiKey').value;
+  const target_url = document.getElementById('targetUrl').value;
+  const customAlias = document.getElementById('customAlias').value;
+  const out = document.getElementById('createOut');
+  const body = {target_url};
+  if (customAlias) body.custom_alias = customAlias;
+  const res = await fetch('/api/links', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`},
+    body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (res.ok) {
+    const shortUrl = `${location.origin}/${data.code}`;
+    out.innerHTML = `<p class="ok">Created: <a href="${shortUrl}" target="_blank">${shortUrl}</a></p>`;
+  } else {
+    out.innerHTML = `<p class="err">${data.error}</p>`;
+  }
+}
+
+async function listLinks() {
+  const apiKey = document.getElementById('apiKey').value;
+  const out = document.getElementById('linksOut');
+  const res = await fetch('/api/links', { headers: {'Authorization': `Bearer ${apiKey}`} });
+  const data = await res.json();
+  if (!res.ok) { out.innerHTML = `<p class="err">${data.error}</p>`; return; }
+  if (data.length === 0) { out.innerHTML = '<p>No links yet.</p>'; return; }
+  let rows = '';
+  for (const l of data) {
+    rows += `<tr>
+      <td><a href="/${l.code}" target="_blank">${l.code}</a></td>
+      <td>${l.target_url}</td>
+      <td>${l.click_count}</td>
+      <td><button onclick="showAnalytics('${l.code}')">view</button></td>
+    </tr>`;
+  }
+  out.innerHTML = `<table><tr><th>Code</th><th>Target</th><th>Clicks</th><th></th></tr>${rows}</table>
+    <pre id="analyticsOut"></pre>`;
+}
+
+async function showAnalytics(code) {
+  const apiKey = document.getElementById('apiKey').value;
+  const res = await fetch(`/api/links/${code}/analytics`, { headers: {'Authorization': `Bearer ${apiKey}`} });
+  const data = await res.json();
+  document.getElementById('analyticsOut').textContent = JSON.stringify(data, null, 2);
+}
+</script>
+</body>
+</html>
