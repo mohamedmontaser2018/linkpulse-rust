@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: linkpulse
+          POSTGRES_PASSWORD: linkpulse_dev_pw
+          POSTGRES_DB: linkpulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://linkpulse:linkpulse_dev_pw@localhost:5432/linkpulse
+      DATABASE_URL_TEST: postgres://linkpulse:linkpulse_dev_pw@localhost:5432/linkpulse_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # This project needed a GNU-host Rust toolchain on the dev Windows
+      # machine because of a missing MSVC linker there; ubuntu-latest has a
+      # working GCC linker by default, so the standard stable Linux
+      # toolchain is used as-is here (no workaround needed in CI).
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Create test database
+        run: PGPASSWORD=linkpulse_dev_pw psql -h localhost -U linkpulse -d linkpulse -c "CREATE DATABASE linkpulse_test;"
+
+      - name: Apply migrations
+        # migrate.rs has no sqlx::query! usage, so it compiles with no
+        # schema present yet, and applies migrations to both DATABASE_URL
+        # and DATABASE_URL_TEST -- required before `cargo test` can even
+        # compile, since the rest of the crate uses compile-time-checked
+        # queries validated against the live DATABASE_URL schema.
+        run: cargo run --bin migrate
+
+      - name: Run tests
+        run: cargo test
